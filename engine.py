@@ -136,7 +136,7 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
     if order:
         old = ''
         context = q
-    elif contents and re.search(r'\b(order|it|bought)\b',q):
+    elif contents and re.search(r'\b(order|it|bought|booking)\b',q):
         return HAND
     details = bool(re.search(r'what .*order|items|bought|purchase|warrant|return|contents',q))
     wanted, filters, args = [], [], []
@@ -352,6 +352,28 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
         line = ', '.join(parts)
         if line and line not in lines:
             lines.append(line)
+    if stock and not order and len(rows)==1 and not bound and not extreme:
+        qty = next((i for i,(t,c) in enumerate(cols) if roles[t]=='stock'
+                    and re.search(r'qty|quantity|remaining|available_units|stock_count|seats_left',c)),None)
+        city = next((i for i,(t,c) in enumerate(cols) if roles[t]=='place' and c.lower()=='city'),None)
+        place = next((i for i,(t,c) in enumerate(cols) if roles[t]=='place' and 'name' in c.lower()),None)
+        if qty is not None and city is not None and place is not None and rows[0][qty]==0 and rows[0][city]:
+            lines.insert(0, 'Out of stock at this location.')
+            # Keep the selected option and check nearby branches in the same city.
+            other_filters, other_args, pos = [], [], 0
+            for cond in filters:
+                count = cond.count(marker)
+                if not cond.startswith(quote(cols[place][0])+'.'):
+                    other_filters.append(cond)
+                    other_args.extend(args[pos:pos+count])
+                pos += count
+            other_filters += [field(*cols[city])+'='+marker, field(*cols[qty])+'>0']
+            other_args.append(rows[0][city])
+            nearby = 'SELECT '+field(*cols[place])+','+field(*cols[qty])+' FROM '+cat.join(wanted)
+            nearby += ' WHERE '+' AND '.join(other_filters)+' ORDER BY 2 DESC LIMIT 4'
+            alternatives = db.execute(nearby,other_args).fetchall()
+            if alternatives and len(alternatives)<4 and len(set(n for n,_ in alternatives))==len(alternatives):
+                lines.append('Available nearby: '+', '.join(f'{name} ({n})' for name,n in alternatives))
     if policy:
         if price and len(rows)==1 and rows[0][cols.index(price)] is not None:
             amount = Decimal(str(rows[0][cols.index(price)]))
@@ -361,6 +383,10 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
             charge = re.search(r'orders of (?:Rs[.]?|INR) *([0-9,]+) or more within city limits[.] Orders below that pay (?:Rs[.]?|INR) *([0-9,]+)',policy,re.I)
             if charge and amount < int(charge[1].replace(',','')):
                 lines.insert(0, f'Within city limits, delivery for this item alone is Rs {charge[2]}.')
+        if order and 'cancel' in q and 'until they are shipped' in policy.lower() and 'free of charge' in policy.lower():
+            state = next((v for (t,c),v in zip(cols,rows[0]) if roles[t]=='order' and c.lower()=='status'),None)
+            if str(state).lower() in ('processing','unshipped','not shipped'):
+                lines.insert(0,'Yes, this order can still be cancelled free of charge.')
         if order and 'return' in q:
             from datetime import date, timedelta
             delivered = next((v for (_,c),v in zip(cols,rows[0]) if 'delivered' in c and v),None)
