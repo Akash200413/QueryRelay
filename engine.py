@@ -189,6 +189,20 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
         return {w if w in vocab or len(w)<5 else next(iter(get_close_matches(w,vocab,1,.83)),w)
                 for w in ws-ignore}
     current, prior = correct(now), correct(set(words(old)))
+    # Avoid answering a different question when the requested feature
+    # or location cannot be grounded in a field or live label.
+    attributes = set(words(' '.join(c for cols in cat.columns.values() for c in cols)))
+    features = {'waterproof','fireproof','hypoallergenic','washable','vegan','organic','refundable'}
+    if (now & features) - attributes - vocab:
+        return HAND
+    if topic and re.search(r'\b(unknown|unspecified|unlisted)\b', q):
+        return HAND
+    if not order and not topic and re.search(r'\b(available|availability|stock|left)\b',q):
+        location = re.search(r'\b(?:in|at|near)\s+([\w-]+(?:\s+[\w-]+)*)[?.!]*$',q)
+        if location:
+            qualifiers = set(words(location[1])) - ignore - {'stock','store','branch','size','city','please','today','now','right','currently'}
+            if correct(qualifiers) - vocab:
+                return HAND
     changed_places = {t for (t,c), values in labels.items()
                       if roles[t]=='place' and any(parts & current for _,parts in values)}
     matched = set()

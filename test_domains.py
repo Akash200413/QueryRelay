@@ -53,3 +53,11 @@ class MoreDomains(unittest.TestCase):
             db.execute(DATA)
             self.check_cases(db,discover(db),'%s')
             db.rollback()
+    def test_missing_constraints(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript(DATA)
+        cat = inspect_sqlite(db)
+        for q in ('Is the wrap organic?', 'Is Orbit available in Atlantis?',
+                  'Warranty for an unspecified product?'):
+            self.assertTrue(lookup(cat,db,q,marker='?')['handoff'])
