@@ -149,6 +149,9 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
         return HAND
 
     contents = re.search(r'\b(what did (?:i|we) (?:order|buy)|items|contents|what was in|what is in|what\x27s in)\b',q)
+    contents = contents or re.search(
+        r'\bproducts?\s+(?:(?:were|are|was|is)\s+)?(?:included\s+)?'
+        r'(?:in|on|from)\s+(?:(?:that|this|my|the)\s+)?order\b', q)
     order = ORDER_REF.search(q)
     if not order and (follow or (contents and re.search(r'\b(order|items|contents)\b',q))):
         for turn in reversed(history[-3:]):
