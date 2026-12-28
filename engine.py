@@ -68,10 +68,13 @@ def lookup(cat, db, message, history=(), marker='%s'):
             cols = [c for c in cat.columns[t] if not PRIVATE.search(c)]
             if not cols:
                 continue
+            candidates = []
             for row in fetch(t, cols):
-                if any(term in str(v).lower() for v in row):
-                    policy = max((str(v) for v in row), key=len)
-                    break
+                for value in row:
+                    if term in str(value).lower():
+                        candidates.append((len(str(value)), max(map(str,row),key=len)))
+            if candidates:
+                policy = min(candidates)[1]
     if re.search(r'delivery (?:time|estimate)|when .*deliver', q) and not re.search(r'\d{3,}',context):
         return HAND
     if topic and not policy and 'warrant' not in q and 'warrent' not in q:
@@ -128,14 +131,10 @@ def lookup(cat, db, message, history=(), marker='%s'):
                 for w in ws-ignore}
     current, prior = correct(now), correct(set(words(old)))
     matched = set()
-    stock = bool(re.search(r'\bstock\b|available|availability|left|remaining|kitna|which other|in hand',context))
+    stock = bool(re.search(r'\bstock\b|available|availability|left|remaining|kitna|which other|in hand',context)) and not topic
     for (t,c), values in labels.items():
         if roles[t]=='place' and re.search('which other|all (stores|branches)',q):
             continue
-        freq = defaultdict(set)
-        for v,parts in values:
-            for w in parts:
-                freq[w].add(v)
         best, choices = 0, set()
         for v,parts in values:
             hit = parts & (current|prior)
@@ -199,6 +198,7 @@ def lookup(cat, db, message, history=(), marker='%s'):
     prices = [(t,c) for t,c in cols if re.search(price_re,c,re.I)]
     prices.sort(key=lambda x: (not bool(order and roles[x[0]]=='line'), 'sale' not in x[1], 'price' not in x[1]))
     price = prices[0] if prices else None
+    base_filters = filters.copy()
     if not order:
         for t,c in cols:
             if re.fullmatch('is_sellable|is_active|is_listed|enabled|bookable',c,re.I):
@@ -220,6 +220,24 @@ def lookup(cat, db, message, history=(), marker='%s'):
     if price:
         sql += ' ORDER BY '+field(*price)+(' DESC' if extreme and extreme[0] in ('highest','most expensive','priciest') else ' ASC')+' NULLS LAST'
     rows = db.execute(sql+' LIMIT 501',args).fetchall()
+    if not rows and entity and not order and not bound and base_filters:
+        # Distinguish a withdrawn listing from a missing combination.
+        status = next(((t,c) for t,c in cols if c.lower()=='status'), None)
+        names = [(t,c) for t,c in cols if re.search('name|title',c,re.I)]
+        if status and names:
+            check = 'SELECT DISTINCT '+','.join(field(*x) for x in names+[status])+' FROM '+cat.join(wanted)
+            found = db.execute(check+' WHERE '+' AND '.join(base_filters)+' LIMIT 2',args).fetchall()
+            if len(found)==1 and str(found[0][-1]).lower() in ('inactive','retired','discontinued'):
+                return reply(', '.join(map(str,found[0])))
+        for i,f in enumerate(base_filters):
+            if re.search('colou?r|finish|shade', f,re.I) and ' IN (' in f and len(base_filters)>1:
+                start = sum(x.count(marker) for x in base_filters[:i])
+                other = args[:start]+args[start+f.count(marker):]
+                alt = sql.replace(' AND '+f,'').replace(f+' AND ','')
+                rows = db.execute(alt+' LIMIT 501',other).fetchall()
+                if rows and len(rows)<10:
+                    return reply('No match in that shade. Available options:\n' + '\n'.join(
+                        ', '.join(str(v) for (_,c),v in zip(cols,row) if re.search('name|title|colou?r|shade|sale_price|^price$|size',c)) for row in rows))
     if not rows or len(rows)>500:
         return HAND
     if extreme:
@@ -238,6 +256,18 @@ def lookup(cat, db, message, history=(), marker='%s'):
         parts = []
         for (t,c),value in zip(cols,row):
             if value is None:
+                continue
+            if c in ('is_sellable','is_active','enabled','launched_on','opened_on'):
+                continue
+            if roles[t]=='place' and (stock or order or flags or topic) and not re.search('name|city|title|zone',c):
+                continue
+            if roles[t]=='entity' and c=='status' and value=='active':
+                continue
+            if order and roles[t]=='entity' and 'price' in c:
+                continue
+            if stock and len(rows)>3 and roles[t]=='entity':
+                continue
+            if 'warr' in q and not order and not re.search('name|title|warrant',c):
                 continue
             if not re.search(r'name|title|label|city|size|colo[u]?r|model|type|material|status|open|clos|weekly|day|delivery|delivered|date|time|price|mrp|fee|rate|fare|cost|amount|total|qty|stock|quantity|available|remaining|warrant|zone|duration|level|capacity|origin|destination|schedule|start|end|class|mode|tier|plan|brand|included|location',c,re.I) and not set(words(c)) & now:
                 continue
@@ -260,5 +290,13 @@ def lookup(cat, db, message, history=(), marker='%s'):
         if line and line not in lines:
             lines.append(line)
     if policy:
+        if order and 'return' in q:
+            from datetime import date, timedelta
+            delivered = next((v for (_,c),v in zip(cols,rows[0]) if 'delivered' in c and v),None)
+            days = re.search(r'within (\d+) days of delivery',policy,re.I)
+            if delivered and days:
+                end = date.fromisoformat(str(delivered)[:10])+timedelta(days=int(days[1]))
+                if date.today()>end:
+                    lines.insert(0, f'The return window closed on {end}.')
         lines.append(policy)
     return reply('\n'.join(lines))
