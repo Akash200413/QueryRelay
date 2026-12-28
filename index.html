@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QueryRelay · Support</title>
+<style>
+*{box-sizing:border-box}body{--bg:#f8f8f5;--ink:#172820;--muted:#62706a;--card:#fff;--rule:#dde3de;--soft:#eff3ef;--accent:#166450;margin:0;display:flex;height:100dvh;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+body.dark{--bg:#101c19;--ink:#f3f7f5;--card:#192925;--muted:#aebdb6;--rule:#34453f;--soft:#233731;--accent:#90dabe}
+button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;transition:.16s;display:flex;gap:10px;align-items:center;padding:10px;border-radius:11px}button:hover{background:var(--soft)}button:disabled{opacity:.5;cursor:default}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+aside{background:#102e29;color:#eef9f4;display:flex;flex-direction:column;width:263px;padding:28px 19px 20px;flex-shrink:0}aside button:hover,aside button.active{background:#25443d}aside button{width:100%;font-size:14px}
+.brand{display:flex;align-items:center;gap:11px;font-weight:650;letter-spacing:-.8px;font-size:23px;margin:0 8px 32px}.mark{background:#ceef9c;color:#16382b;width:36px;height:36px;display:grid;place-items:center;border-radius:11px}.mark svg{width:26px;height:26px;stroke-width:2.25}
+#new,#new:hover{background:#d3f3a7;color:#143829;font-weight:600;justify-content:center;padding:12px}#new:hover{background:#e6ffc3}small{color:#9ab6ae;font-size:11px;font-weight:600;letter-spacing:1.6px}aside small{margin:33px 11px 12px}nav{flex:1;overflow:auto}nav button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}nav p{color:#9bb4ac;font-size:13px;margin:5px 11px}aside footer{padding-top:12px;border-top:1px solid #ffffff21}
+main{min-width:0;flex:1;display:flex;flex-direction:column;position:relative;background:radial-gradient(ellipse at 50% 29%,#75c8a415,transparent 50%)}header{display:flex;align-items:center;gap:9px;padding:14px 30px;border-bottom:1px solid var(--rule);font-size:14px;font-weight:600}#status{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);font-weight:400}#status:before{content:'';height:8px;width:8px;border-radius:50%;background:#c38739}#status.ok:before{background:#359d72;box-shadow:0 0 0 4px #359d7217}
+#scroll{overflow:auto;flex:1;display:flex;flex-direction:column}section,form{width:min(740px,92%);margin:auto;padding:24px 0}#welcome{text-align:center}#art{width:110px;height:98px;stroke-width:1.15;overflow:visible}h1{font:normal clamp(34px,4vw,53px)/1.12 Georgia,serif;margin:12px 0 10px;letter-spacing:-1.8px}h1 em{color:var(--accent)}p{color:var(--muted);margin:0 0 30px}#cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}#cards button{border:1px solid var(--rule);background:var(--card);padding:18px;text-align:left;gap:14px;border-radius:16px;font-weight:600;box-shadow:0 2px 5px #173b2904}#cards button:hover{border-color:#76ac90;transform:translateY(-2px);box-shadow:0 5px 14px #18382b0a}#cards span{flex:1}#cards b{display:block;font-size:13px;font-weight:400;color:var(--muted);margin-top:3px}#cards svg:first-child{width:39px;height:39px;padding:9px;border-radius:12px;background:#e2f3e7;color:#226750}#cards button:nth-child(2) svg:first-child{background:#f9e9dc;color:#975827}#cards button:nth-child(3) svg:first-child{background:#e9e8fb;color:#6459a4}#cards button:nth-child(4) svg:first-child{background:#e3eff9;color:#39698f}#cards svg:last-child{color:var(--muted);width:16px}
+form{padding:12px 0 15px}.box{display:flex;align-items:end;border:1px solid var(--rule);background:var(--card);border-radius:23px;padding:12px;box-shadow:0 5px 24px #13271e0a}.box:focus-within{border-color:#65a78e}textarea{background:none;border:none;outline:none;resize:none;padding:10px;flex:1;min-width:0;max-height:126px}#send,.solid{background:#166450;color:white;padding:12px;border-radius:15px}.hint{text-align:center;font-size:12px;color:var(--muted);margin-top:10px}
+#thread{margin:0 auto;display:grid;gap:24px}.bubble{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}.mine{justify-self:end;background:#185f4e;color:white;max-width:85%;padding:11px 18px;border-radius:20px 20px 4px 20px}.bot{display:flex;align-items:start;gap:14px}.bot .mark{flex-shrink:0}.bot button{padding:4px 0;color:var(--muted);font-size:12px;margin-top:6px}.bot strong{display:block;margin-bottom:6px;font-size:13px;color:var(--accent)}dialog{background:var(--card);color:var(--ink);border:1px solid var(--rule);border-radius:22px;width:min(420px,92%);padding:26px}dialog::backdrop{background:#061e1988}dialog input{width:100%;padding:10px;background:var(--bg);border-radius:10px;border:1px solid var(--rule);margin:12px 0}dialog p{font-size:14px;margin:0}dialog h2{margin:0 0 10px}#close{float:right}#menu,[hidden]{display:none!important}
+@media(max-width:850px){aside{display:none;position:absolute;inset:0 auto 0 0;z-index:2;box-shadow:0 0 0 100vw #001a1355}aside.open,#menu{display:flex!important}header{padding:8px 10px}#status{font-size:11px}#cards button{padding:12px;gap:9px}}@media(max-width:580px){#cards{grid-template-columns:1fr;gap:8px}#art{height:64px}#cards button{font-size:14px;padding:10px}#cards b{font-size:12px}p{font-size:13px;margin-bottom:18px}header{gap:4px}#thread{padding:18px 0}.hint{font-size:11px}}
+</style>
+<body>
+<aside><div class="brand"><div class="mark" data-i="logo"></div>QueryRelay</div>
+<button id="new" data-i="plus">New chat</button><small>RECENT CHATS</small><nav></nav>
+<footer><button id="source" data-i="db">Data source</button><button id="theme" data-i="moon">Toggle theme</button></footer></aside>
+<main><header><button id="menu" data-i="menu" aria-label="Open menu"></button>Support chat<div id="status">Checking source</div><button id="reset" data-i="plus" title="New chat" aria-label="New conversation"></button></header>
+<div id="scroll"><section id="welcome">
+<svg id="art" viewBox="0 0 110 100" aria-hidden="true"><defs><linearGradient id="mint" x2="1" y2="1"><stop stop-color="#90bc67"/><stop offset=".6" stop-color="#23987c"/><stop offset="1" stop-color="#086556"/></linearGradient></defs><g id="loops" stroke="url(#mint)"></g></svg>
+<h1>How can I <em>help you?</em></h1><p id="intro">Ask a question about your connected data.</p><div id="cards"></div></section>
+<section id="thread" aria-live="polite" hidden></section></div>
+<form><div class="box"><textarea rows="1" aria-label="Message" placeholder="Ask QueryRelay anything…" maxlength="2000"></textarea><button id="send" data-i="up" aria-label="Send message"></button></div><div class="hint">Enter to send &nbsp; · &nbsp; Shift + Enter for a new line</div></form></main>
+<dialog><button id="close" aria-label="Close">✕</button><h2>Data source</h2><p id="help"></p><div id="access"><input type="password" placeholder="Source ID from /connect" aria-label="Source ID" autocomplete="off"><button id="use" class="solid">Use source</button></div></dialog>
+<script>
+const $=q=>document.querySelector(q),icons={
+logo:'M18 16a8 8 0 1 1 1-9 M10 12h11l-4-4m4 4-4 4m-2 2 5 4',
+plus:'M12 5v14M5 12h14',up:'M12 20V4m-7 7 7-7 7 7',go:'M6 18 18 6M6 6h12v12',
+db:'M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0',
+moon:'M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z',menu:'M3 6h18M3 12h18M3 18h18',
+chat:'M4 4h16v13H9l-5 4Z',tag:'M3 3h9l9 9-9 9-9-9ZM8 8h.1',box:'M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M8 4l9 5',
+pin:'M19 10q0 5-7 12Q5 15 5 10a7 7 0 1 1 14 0M9 10a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+bag:'M4 8h16l1 13H3ZM8 10V6a4 4 0 0 1 8 0v4'}
+function icon(key){return '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[key]+'"/></svg>'}
+document.querySelectorAll('[data-i]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.i)))
+for(let i=0;i<34;i++)$('#loops').innerHTML+='<ellipse cx="55" cy="50" rx="43" ry="19" transform="rotate('+i*5.3+' 55 50)"/>'
+const input=$('textarea'),panel=$('aside'),dialog=$('dialog'),thread=$('#thread')
+let source='',practice=false,chats=[],active
+function create(){active={id:crypto.randomUUID(),messages:[]};panel.classList.remove('open');input.value='';input.style.height='';render();input.focus()}
+function render(){
+ const empty=!active.messages.length
+ $('#welcome').hidden=!empty;thread.hidden=empty;thread.replaceChildren();$('nav').replaceChildren()
+ if(!chats.length)$('nav').innerHTML='<p>Start a chat to see it here.</p>'
+ for(const chat of chats){
+ let b=document.createElement('button');b.innerHTML=icon('chat')+'<span></span>';b.lastChild.textContent=chat.messages[0].text
+ b.classList.toggle('active',chat===active);b.onclick=()=>{active=chat;panel.classList.remove('open');render()};$('nav').append(b)}
+ for(const m of active.messages){
+ let el=document.createElement('div')
+ if(m.mine){el.className='bubble mine';el.textContent=m.text}
+ else{el.className='bot';el.innerHTML='<div class="mark">'+icon('logo')+'</div><div><strong></strong><div class="bubble"></div><button type="button">Copy answer</button></div>'
+ el.querySelector('strong').textContent=m.handoff?'Team assistance needed':'QueryRelay'
+ el.querySelector('.bubble').textContent=m.text
+ let copy=el.querySelector('button');copy.hidden=m.pending;copy.onclick=async()=>{try{await navigator.clipboard.writeText(m.text);copy.textContent='Copied'}catch{copy.textContent='Select text to copy'}}}
+ thread.append(el)}
+ $('#send').disabled=!!active.busy
+ $('#scroll').scrollTop=$('#scroll').scrollHeight
+}
+async function ask(text){
+ if(!text.trim()||active.busy)return
+ if(!source){dialog.showModal();return}
+ const c=active;if(!c.messages.length)chats.unshift(c)
+ const a={text:'Checking the data…',pending:true};c.messages.push({mine:true,text},a);c.busy=true;input.value='';input.style.height='';render()
+ try{let r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source_id:source,session_id:c.id,message:text}),signal:AbortSignal.timeout(29000)})
+ if(!r.ok)throw Error();let data=await r.json();a.text=data.answer;a.handoff=data.handoff}
+ catch{a.text='The server did not respond. Try sending your question again.'}
+ a.pending=false;c.busy=false;if(active===c)render()
+}
+$('form').onsubmit=e=>{e.preventDefault();ask(input.value)}
+input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ask(input.value)}}
+input.oninput=()=>{input.style.height='auto';input.style.height=input.scrollHeight+'px'}
+$('#new').onclick=$('#reset').onclick=create
+$('#theme').onclick=()=>document.body.classList.toggle('dark')
+$('#menu').onclick=()=>panel.classList.add('open')
+$('main').addEventListener('click',e=>{if(!e.target.closest('#menu'))panel.classList.remove('open')})
+$('#source').onclick=()=>dialog.showModal();$('#close').onclick=()=>dialog.close()
+$('#use').onclick=()=>{let field=$('dialog input');if(!field.value.trim())return;source=field.value.trim();field.value='';chats=[];create();dialog.close();$('#status').textContent='Source selected'}
+create()
+fetch('/mode').then(r=>r.json()).then(data=>{
+ practice=data.practice;$('#access').hidden=practice
+ $('#status').textContent=practice?'Practice database':'Select a source'
+ $('#status').onclick=()=>dialog.showModal()
+ $('#help').textContent=practice?'Local workbook loaded into read-only SQLite. Chats stay in this tab until you reload.':'Use the source ID returned by POST /connect. Never paste a database password here.'
+ if(!practice){$('#intro').textContent='Select a source to start a conversation.';$('#cards').innerHTML='<button>Choose a data source</button>';$('#cards button').onclick=()=>dialog.showModal();return}
+ source='practice';$('#status').classList.add('ok')
+ $('#intro').textContent='Explore products, check stock or track your order.'
+ for(const [symbol,title,msg] of [['tag','Find a product','Show me your cheapest sofa'],['box','Track an order','Where is my order 51790?'],['pin','Store hours','When does Koramangala open?'],['bag','Check stock','Bento chair kitna stock hai Saket mein?']]){
+ let b=document.createElement('button');b.innerHTML=icon(symbol)+'<span>'+title+'<b>'+msg+'</b></span>'+icon('go');b.onclick=()=>ask(msg);$('#cards').append(b)}
+}).catch(()=>$('#status').textContent='Server unavailable')
+</script></body></html>

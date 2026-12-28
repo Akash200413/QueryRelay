@@ -1,6 +1,9 @@
 """Two public scoring routes. Use one async worker per deployment."""
 import asyncio
 import secrets
+import os
+from pathlib import Path
+from starlette.responses import FileResponse
 from collections import OrderedDict
 from contextlib import closing
 
@@ -24,6 +27,9 @@ def register(url):
 
 
 def answer(source, message, history):
+    if source is practice_source:
+        db, schema = source
+        return lookup(schema,db,message,history,'?',currency='Rs')
     url, schema = source
     with closing(connection(url)) as db:
         return lookup(schema, db, message, history)
@@ -80,5 +86,25 @@ async def health(request):
     return JSONResponse({'ok':True})
 
 
+practice_source = None
+if os.getenv('LOCAL_WORKBOOK') == '1':
+    from offline import inspect_sqlite, load, sqlite3
+    db = sqlite3.connect(':memory:', check_same_thread=False)
+    load(db, Path(__file__).resolve().parent.parent/'private', '?')
+    db.execute('PRAGMA query_only=ON')
+    practice_source = (db, inspect_sqlite(db))
+    sources['practice'] = practice_source
+
+
+async def home(request):
+    return FileResponse(Path(__file__).with_name('index.html'), headers={
+        'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+        'Content-Security-Policy':"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"})
+
+
+async def mode(request):
+    return JSONResponse({'practice':practice_source is not None})
+
+
 app = Starlette(routes=[Route('/connect',connect,methods=['POST']),
-                        Route('/chat',chat,methods=['POST']), Route('/',health)])
+                        Route('/chat',chat,methods=['POST']), Route('/',home), Route('/health',health), Route('/mode',mode)])
