@@ -34,6 +34,6 @@ if __name__ == '__main__':
     for item in json.loads((root/'practice_examples.json').read_text()):
         turns = history.setdefault(item['session_id'], [])
         message = item['message']
-        result = lookup(cat,db,message,turns,'?')
+        result = lookup(cat,db,message,turns,'?',currency='Rs')
         print(item['no'],result['answer'].replace('\n',' / ')[:210])
         turns.append(message)

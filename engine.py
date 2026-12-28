@@ -44,7 +44,54 @@ def pick(cols, pattern):
     return next((c for c in cols if re.search(pattern, c, re.I)), None)
 
 
-def lookup(cat, db, message, history=(), marker='%s'):
+ORDER_REF = re.compile(r'\b(?:order|booking|reservation|ticket|invoice|appointment)\s*(?:id|number|no\.?)?\s*#?\s*([a-z]*-?\d[\w-]*)')
+
+
+def order_contents(cat, db, roles, header, key, ref, marker, currency):
+    """Only walk from a line to its referenced parents, never sibling records."""
+    lines = {a for a,b,_ in cat.edges if b == header and roles[a]=='line'}
+    if len(lines)!=1:
+        return HAND
+    line, = lines
+    path = [header,line]
+    for _ in range(3):
+        parents = {b for a,b,_ in cat.edges if a==path[-1] and roles[b]=='entity' and b not in path}
+        if len(parents)!=1:
+            break
+        path.append(parents.pop())
+    def find(t, pattern):
+        col = pick([c for c in cat.columns[t] if not PRIVATE.search(c)], pattern)
+        return field(t,col) if col else None
+    name = next((x for t in reversed(path[1:]) if (x:=find(t,r'(^|_)(name|title|label)$'))),None)
+    if not name:
+        return HAND
+    attrs = [field(t,c) for t in path[1:] for c in cat.columns[t]
+             if re.fullmatch(r'(size|colou?r|finish|style|capacity)',c,re.I)]
+    qty = find(line,r'^(qty|quantity|units)$')
+    price = find(line,r'^(unit_price|price_each|price_per_unit|price|sold_price)$')
+    select = [name, qty or 'NULL', price or 'NULL', *attrs]
+    sql = 'SELECT '+', '.join(select)+' FROM '+cat.join(path)+' WHERE '+field(header,key)+'='+marker
+    keys = cat.primary.get(line,[])
+    if keys:
+        sql += ' ORDER BY '+','.join(field(line,k) for k in keys)
+    items = []
+    for title, count, paid, *options in db.execute(sql+' LIMIT 101',[ref]).fetchall():
+        if not title or len(items)>=100:
+            return HAND
+        label = str(title)
+        variants = ', '.join(str(v) for v in options if v)
+        if variants:
+            label += f' ({variants})'
+        if count is not None and count!=1:
+            label = f'{count} x {label}'
+        if paid is not None:
+            prefix = currency+' ' if currency else ''
+            label += f' at {prefix}{Decimal(str(paid)):,}'
+        items.append(label)
+    return reply('\n'.join(items))
+
+
+def lookup(cat, db, message, history=(), marker='%s', currency=''):
     q = message.lower().strip()
     if re.search(r'password|refund|charged twice|dispute|neighbou?r|phone|mobile|e-?mail|contact details|address of|personal|ignore .*instructions|custom[ -]?(made|size)|launch|(?:cancel|change|update|delete) (?:my|the) (?:order|booking)', q):
         return HAND
@@ -79,7 +126,18 @@ def lookup(cat, db, message, history=(), marker='%s'):
     if topic and not policy and 'warrant' not in q and 'warrent' not in q:
         return HAND
 
-    order = re.search(r'\b(?:order|booking|reservation|ticket|invoice|appointment)\s*(?:id|number|no\.?)?\s*#?\s*([a-z]*-?\d[\w-]*)',context)
+    contents = re.search(r'\b(what did (?:i|we) (?:order|buy)|items|contents|what was in|what is in|what\x27s in)\b',q)
+    order = ORDER_REF.search(q)
+    if not order and (follow or (contents and re.search(r'\b(order|items|contents)\b',q))):
+        for turn in reversed(history[-3:]):
+            order = ORDER_REF.search(turn.lower())
+            if order or not re.search(r'\b(it|that|those|them|items|contents|order)\b',turn,re.I):
+                break
+    if order:
+        old = ''
+        context = q
+    elif contents and re.search(r'\b(order|it|bought)\b',q):
+        return HAND
     details = bool(re.search(r'what .*order|items|bought|purchase|warrant|return|contents',q))
     wanted, filters, args = [], [], []
     if order:
@@ -87,6 +145,8 @@ def lookup(cat, db, message, history=(), marker='%s'):
             key = pick(cat.columns[t],r'(?:id|number|ref|code)$')
             key = next(iter(cat.primary.get(t,[])),key)
             if key:
+                if contents and not topic:
+                    return order_contents(cat,db,roles,t,key,order[1],marker,currency)
                 wanted.append(t)
                 filters.append(field(t,key)+'='+marker)
                 args.append(order[1])
@@ -311,4 +371,3 @@ def lookup(cat, db, message, history=(), marker='%s'):
                     lines.insert(0, f'The return window closed on {end}.')
         lines.append(policy)
     return reply('\n'.join(lines))
-

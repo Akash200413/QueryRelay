@@ -28,7 +28,7 @@ def main():
         if not q:
             continue
         try:
-            result = lookup(cat,db,q,history,'?')
+            result = lookup(cat,db,q,history,'?',currency='Rs')
         except (ValueError, TypeError, sqlite3.Error):
             print('I could not verify that. A team member will help you.')
             continue

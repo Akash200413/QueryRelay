@@ -73,3 +73,38 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(chat(a,'y','third'),'third')
             self.assertEqual(chat(a,'x','next'),'first next')
             self.assertEqual(chat('missing','x','next'),HAND['answer'])
+
+
+class OrderFollowupTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        self.db.executescript("""
+            CREATE TABLE orders(order_id integer primary key, status text);
+            CREATE TABLE products(product_id integer primary key, product_name text);
+            CREATE TABLE variants(variant_id integer primary key, product_id int references products(product_id),
+                                  size text, colour text, sale_price int);
+            CREATE TABLE order_items(line_id integer primary key, order_id int references orders(order_id),
+                                     variant_id int references variants(variant_id), qty int, unit_price int);
+            INSERT INTO orders VALUES (123,'processing'),(456,'delivered');
+            INSERT INTO products VALUES (1,'Tea'),(2,'Coffee'),(3,'Cocoa');
+            INSERT INTO variants VALUES (10,1,'Small','Green',999),(20,2,'Large','Black',888),(30,3,'Medium','Brown',777);
+            INSERT INTO order_items VALUES (1,123,10,1,1200),(2,123,20,1,450),(3,456,30,1,100);
+        """)
+        self.cat = inspect_sqlite(self.db)
+
+    def ask(self,history,message='what did i order in it'):
+        return lookup(self.cat,self.db,message,history,'?',currency='Rs')
+
+    def test_only_order_filters_and_historical_prices(self):
+        expected = {'handoff':False,'answer':'Tea (Small, Green) at Rs 1,200\nCoffee (Large, Black) at Rs 450'}
+        for history in [['Where is my order 123?'],['Cocoa price','Brown cocoa','Where is my order 123?']]:
+            self.assertEqual(self.ask(history),expected)
+
+    def test_latest_and_explicit_reference(self):
+        self.assertIn('Cocoa',self.ask(['order 123','order 456'])['answer'])
+        self.assertIn('Tea',self.ask(['order 456'],'what items are in order 123?')['answer'])
+
+    def test_missing_or_unrelated_reference(self):
+        for history in [[],['order 987'],['order 123','Show me cocoa']]:
+            self.assertEqual(self.ask(history), HAND)
