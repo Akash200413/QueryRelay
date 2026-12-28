@@ -10,7 +10,9 @@ POST /connect reads PostgreSQL metadata and constructs a graph of tables and key
 
 Install dependencies with `python -m pip install -r requirements.txt`. Run `uvicorn api:app --workers 1 --no-access-log`. Use one replica because source IDs and sessions are in memory. The Dockerfile accepts PORT. Public hosting needs HTTPS, outbound PostgreSQL access and continuous uptime. Use a restricted read-only database user with access only to customer-safe data.
 
-## Practice\n\nOn the prepared Windows workspace, open Start-Web.cmd for the browser demo. The public UI accepts a source ID from /connect. Health checks use /health. GitHub Actions tests a disposable PostgreSQL schema on push.
+## Practice
+
+On the prepared Windows workspace, open Start-Web.cmd for the browser demo. The public UI accepts a source ID from /connect. Health checks use /health. GitHub Actions tests a disposable PostgreSQL schema on push.
 
 Keep the supplied files outside Git. Set PRACTICE_URL privately to an empty development database with schema creation privileges. Run `python practice.py ../private` once. Start the API and run `python replay.py ../private`. For loopback PostgreSQL only, set ALLOW_LOCAL_DB=1 before starting the API. Public hosts require TLS.
 

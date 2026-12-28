@@ -192,6 +192,7 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
     changed_places = {t for (t,c), values in labels.items()
                       if roles[t]=='place' and any(parts & current for _,parts in values)}
     matched = set()
+    broad = set()
     stock = bool(re.search(r'\bstock\b|available|availability|left|remaining|kitna|which other|in hand',context)) and not topic
     for (t,c), values in labels.items():
         if roles[t]=='place' and re.search('which other|all (stores|branches)',q):
@@ -210,7 +211,8 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
                 choices.add(v)
         if not choices or len(choices)>80:
             continue
-        if len(choices)==len(set(v for v,_ in values)) and len(choices)>1:
+        if len(choices)==len(set(v for v,_ in values)) and len(choices)>1 and len(values)<600:
+            broad.add(t)
             continue
         matched.add(t)
         wanted.append(t)
@@ -221,6 +223,9 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
         wanted.append(t)
         matched.add(t)
 
+    if not wanted and len(broad)==1:
+        wanted.extend(broad)
+        matched.update(broad)
     entity = any(roles[t]=='entity' for t in matched)
     if not wanted and not order and not (re.search(r'cheapest|lowest|most expensive|highest|how many|count|under|below|above|list all|show all',q)):
         return reply(policy)
@@ -234,7 +239,7 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
         return reply(policy)
     if not entity and not order and stock and not re.search('store|branch|location|outlet',q):
         return HAND
-    price_re = r'^(sale_price|selling_price|current_price|price|rate|fee|cost|fare|unit_price|amount|price_inr|nightly_rate|tuition_fee)$'
+    price_re = r'^(sale_price|selling_price|current_price|price|rate|fee|cost|fare|unit_price|amount|price_inr|nightly_rate|tuition_fee|menu_price|ticket_price|room_rate|base_fare|admission_fee)$'
     if entity or (order and details):
         for t in tables('entity'):
             if pick(cat.columns[t],price_re) or (order and pick(cat.columns[t],'name|title')):
@@ -308,7 +313,7 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
             return HAND
         rows = [r for r in rows if r[cols.index(price)]==rows[0][cols.index(price)]]
     if re.search(r'\b(how many|count|number of)\b',q):
-        qty = pick([c for t,c in cols],r'qty|quantity|remaining|available_units|stock_count|seats_left')
+        qty = pick([c for t,c in cols],r'qty|quantity|remaining|available_units|stock_count|_(left|available)$')
         if qty and stock:
             idx = next(i for i,(_,c) in enumerate(cols) if c==qty)
             return reply(f'Total available: {sum(r[idx] for r in rows)}.')
@@ -328,7 +333,7 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
                 continue
             if order and roles[t]=='entity' and 'price' in c:
                 continue
-            if stock and len(rows)>3 and roles[t]=='entity':
+            if stock and len(rows)>3 and roles[t]=='entity' and any(roles[x]=='stock' for x in wanted):
                 continue
             if 'warr' in q and not order and not re.search('name|title|warrant',c):
                 continue
@@ -342,7 +347,7 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
                 parts.append(c.replace('_',' ')+': '+str(value))
         if price and row[cols.index(price)] is not None:
             amount = Decimal(str(row[cols.index(price)]))
-            if mult:
+            if mult and (not re.match(r'nights?\b',q[mult.end():]) or price[1].lower() in ('room_rate','nightly_rate')):
                 parts.append(f'{mult[1]} x {amount} = {amount*int(mult[1])}')
             if 'discount' in q:
                 base = next((v for (_,c),v in zip(cols,row) if c.lower() in ('mrp','list_price','original_price')),None)
@@ -354,7 +359,7 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
             lines.append(line)
     if stock and not order and len(rows)==1 and not bound and not extreme:
         qty = next((i for i,(t,c) in enumerate(cols) if roles[t]=='stock'
-                    and re.search(r'qty|quantity|remaining|available_units|stock_count|seats_left',c)),None)
+                    and re.search(r'qty|quantity|remaining|available_units|stock_count|_(left|available)$',c)),None)
         city = next((i for i,(t,c) in enumerate(cols) if roles[t]=='place' and c.lower()=='city'),None)
         place = next((i for i,(t,c) in enumerate(cols) if roles[t]=='place' and 'name' in c.lower()),None)
         if qty is not None and city is not None and place is not None and rows[0][qty]==0 and rows[0][city]:
