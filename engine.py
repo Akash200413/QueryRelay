@@ -1,0 +1,264 @@
+"""Schema-driven search. Only the customer's words survive between turns."""
+from collections import defaultdict
+from difflib import get_close_matches
+from decimal import Decimal
+import re
+from catalog import PRIVATE, quote
+
+HAND = {"answer": "I can't confirm that here. A team member will help you.", "handoff": True}
+
+
+def reply(text):
+    if not text or len(text) > 1000:
+        return HAND
+    return {"answer": text, "handoff": False}
+
+
+def words(text):
+    text = str(text).lower().replace('warrenty','warranty').replace('matress','mattress')
+    return [re.sub(r'(?<!s)s$', '', w) if len(w)>3 else w
+            for w in re.findall(r'[^\W_]+', text)]
+
+
+def field(t, c):
+    return quote(t) + '.' + quote(c)
+
+
+def role(table, cols):
+    combined = ' '.join(cols).lower()
+    t = table.lower()
+    if re.search('polic|faq|guideline|terms', t):
+        return 'policy'
+    if re.search('line|item|detail', t) and re.search('order|booking|invoice|sale', t):
+        return 'line'
+    if re.search('order|booking|reservation|shipment|invoice|appointment|ticket', t):
+        return 'order'
+    if re.search('stock|inventory|availabil', t) and not re.search('name|title', combined):
+        return 'stock'
+    if re.search('store|branch|location|outlet|warehouse|clinic|centre|center', t) or 'opens_at' in combined:
+        return 'place'
+    return 'entity'
+
+
+def pick(cols, pattern):
+    return next((c for c in cols if re.search(pattern, c, re.I)), None)
+
+
+def lookup(cat, db, message, history=(), marker='%s'):
+    q = message.lower().strip()
+    if re.search(r'password|refund|charged twice|dispute|neighbou?r|phone|mobile|e-?mail|contact details|address of|personal|ignore .*instructions|custom[ -]?(made|size)|launch|(?:cancel|change|update|delete) (?:my|the) (?:order|booking)', q):
+        return HAND
+    follow = re.search(r'^(and\b|aur\b|also\b|what about|which other|how about)|\b(it|that one|those|same|them)\b', q)
+    old = ' '.join(history[-3:]).lower() if follow else ''
+    context = old + ' ' + q
+    now = set(words(q))
+    tokens = set(words(context))
+    roles = {t:role(t,c) for t,c in cat.columns.items()}
+    def tables(r):
+        return [t for t in roles if roles[t] == r]
+    def fetch(t, cols, limit=600):
+        sql = 'SELECT DISTINCT ' + ','.join(map(quote,cols)) + ' FROM ' + cat.paths[t]
+        return db.execute(sql + f' LIMIT {limit}').fetchall()
+
+    policy = ''
+    topic = re.search(r'cancel|return|exchange|warrant|assembly|emi|shipping fee|delivery (?:fee|charge)|trial|baggage|reschedul', q)
+    if topic:
+        term = topic[0].split()[0]
+        for t in tables('policy'):
+            cols = [c for c in cat.columns[t] if not PRIVATE.search(c)]
+            if not cols:
+                continue
+            for row in fetch(t, cols):
+                if any(term in str(v).lower() for v in row):
+                    policy = max((str(v) for v in row), key=len)
+                    break
+    if re.search(r'delivery (?:time|estimate)|when .*deliver', q) and not re.search(r'\d{3,}',context):
+        return HAND
+    if topic and not policy and 'warrant' not in q and 'warrent' not in q:
+        return HAND
+
+    order = re.search(r'\b(?:order|booking|reservation|ticket|invoice|appointment)\s*(?:id|number|no\.?)?\s*#?\s*([a-z]*-?\d[\w-]*)',context)
+    details = bool(re.search(r'what .*order|items|bought|purchase|warrant|return|contents',q))
+    wanted, filters, args = [], [], []
+    if order:
+        for t in tables('order'):
+            key = pick(cat.columns[t],r'(?:id|number|ref|code)$')
+            key = next(iter(cat.primary.get(t,[])),key)
+            if key:
+                wanted.append(t)
+                filters.append(field(t,key)+'='+marker)
+                args.append(order[1])
+                break
+        if not wanted:
+            return HAND
+        if details and tables('line'):
+            wanted += tables('line')[:1]
+        elif tables('place'):
+            wanted += tables('place')[:1]
+    elif re.search(r'\b(my order|my booking|my reservation)\b',q):
+        return HAND
+
+    # Index low-cardinality labels for this request only. Prefer exact tokens
+    # over fuzzy ones, and a new turn's dimension over an older value.
+    labels = defaultdict(list)
+    flags = []
+    vocab = set()
+    ignore = set('the a an in at for on and is it do of me my to you with or i are can'.split())
+    for t, cols in cat.columns.items():
+        if roles[t] not in ('place','entity'):
+            continue
+        text = [c for c,typ in cols.items() if re.search('text|char|citext',typ,re.I)
+                and not PRIVATE.search(c) and not re.search('description|note|comment|bio|url|image|status',c,re.I)]
+        for c,typ in cols.items():
+            parts = set(words(c))-{'has','is','can'}
+            if 'bool' in typ.lower() and parts and parts <= now:
+                flags.append((t,c))
+        if not text or (order and not details):
+            continue
+        for row in fetch(t,text):
+            for c,value in zip(text,row):
+                if not value or len(str(value))>90:
+                    continue
+                parts = set(words(value))-ignore
+                if parts:
+                    labels[t,c].append((value,parts))
+                    vocab.update(parts)
+    def correct(ws):
+        return {w if w in vocab or len(w)<5 else next(iter(get_close_matches(w,vocab,1,.83)),w)
+                for w in ws-ignore}
+    current, prior = correct(now), correct(set(words(old)))
+    matched = set()
+    stock = bool(re.search(r'\bstock\b|available|availability|left|remaining|kitna|which other|in hand',context))
+    for (t,c), values in labels.items():
+        if roles[t]=='place' and re.search('which other|all (stores|branches)',q):
+            continue
+        freq = defaultdict(set)
+        for v,parts in values:
+            for w in parts:
+                freq[w].add(v)
+        best, choices = 0, set()
+        for v,parts in values:
+            hit = parts & (current|prior)
+            if not hit or (any(w.isdigit() for w in parts) and not all(w in hit for w in parts if w.isdigit())):
+                continue
+            if all(w.isdigit() for w in hit) and len(parts)>1:
+                continue
+            score = 4*len(hit) + 2*len(hit & current) + int(parts<=hit)
+            if score > best:
+                best, choices = score, set()
+            if score == best:
+                choices.add(v)
+        if not choices or len(choices)>80:
+            continue
+        if len(choices)==len(set(v for v,_ in values)) and len(choices)>1:
+            continue
+        matched.add(t)
+        wanted.append(t)
+        filters.append(field(t,c)+' IN ('+','.join([marker]*len(choices))+')')
+        args.extend(sorted(choices))
+    for t,c in flags:
+        filters.append(field(t,c)+' IS TRUE')
+        wanted.append(t)
+        matched.add(t)
+
+    entity = any(roles[t]=='entity' for t in matched)
+    if not wanted and not order:
+        for t in tables('entity')+tables('place'):
+            if set(words(t)) & current:
+                wanted.append(t)
+                entity = roles[t]=='entity'
+                break
+    if not wanted:
+        return reply(policy)
+    if not entity and not order and stock and not re.search('store|branch|location|outlet',q):
+        return HAND
+    price_re = r'^(sale_price|selling_price|current_price|price|rate|fee|cost|fare|unit_price|amount|price_inr|nightly_rate|tuition_fee)$'
+    if entity or (order and details):
+        for t in tables('entity'):
+            if pick(cat.columns[t],price_re) or (order and pick(cat.columns[t],'name|title')):
+                try:
+                    cat.join(wanted+[t])
+                    wanted.append(t)
+                except ValueError:
+                    pass
+        if stock and not order:
+            wanted += tables('stock')[:1]
+            if tables('stock'):
+                wanted += tables('place')[:1]
+    wanted = list(dict.fromkeys(wanted))
+    if (not order and entity) or (order and details):
+        # Include labels and status of intermediate parent tables.
+        path = cat.join(wanted)
+        for t in tables('entity'):
+            if t not in wanted and ' AS '+quote(t)+' ' in path+' ':
+                wanted.append(t)
+    cols = [(t,c) for t in wanted for c in cat.columns[t]
+            if not PRIVATE.search(c) and not re.search(r'(^id$|_id$|_key$|_url$|^sku$|notes?|metadata|_by$)', c,re.I)]
+    if not cols:
+        return HAND
+    prices = [(t,c) for t,c in cols if re.search(price_re,c,re.I)]
+    prices.sort(key=lambda x: (not bool(order and roles[x[0]]=='line'), 'sale' not in x[1], 'price' not in x[1]))
+    price = prices[0] if prices else None
+    if not order:
+        for t,c in cols:
+            if re.fullmatch('is_sellable|is_active|is_listed|enabled|bookable',c,re.I):
+                filters.append(field(t,c)+' IS TRUE')
+            if c.lower()=='status' and roles[t]=='entity':
+                filters.append("lower("+field(t,c)+"::text) NOT IN ('discontinued','inactive','retired')" if marker=='%s'
+                               else "lower("+field(t,c)+") NOT IN ('discontinued','inactive','retired')")
+    bound = re.search(r'(under|below|less than|upto|up to|above|over|more than)\s*(?:rs\.?|₹)?\s*([\d,]+)(k?)',q)
+    if bound:
+        if not price:
+            return HAND
+        op = '>' if bound[1] in ('above','over','more than') else '<=' if 'to' in bound[1] else '<'
+        filters.append(field(*price)+op+marker)
+        args.append(int(bound[2].replace(',',''))*(1000 if bound[3] else 1))
+    sql = 'SELECT '+','.join(field(t,c) for t,c in cols)+' FROM '+cat.join(wanted)
+    if filters:
+        sql += ' WHERE '+' AND '.join(filters)
+    extreme = re.search('cheapest|lowest|least expensive|sabse sasta|most expensive|highest|priciest',q)
+    if price:
+        sql += ' ORDER BY '+field(*price)+(' DESC' if extreme and extreme[0] in ('highest','most expensive','priciest') else ' ASC')+' NULLS LAST'
+    rows = db.execute(sql+' LIMIT 501',args).fetchall()
+    if not rows or len(rows)>500:
+        return HAND
+    if extreme:
+        if not price or rows[0][cols.index(price)] is None:
+            return HAND
+        rows = [r for r in rows if r[cols.index(price)]==rows[0][cols.index(price)]]
+    if re.search(r'\b(how many|count|number of)\b',q):
+        qty = pick([c for t,c in cols],r'qty|quantity|remaining|available_units|stock_count|seats_left')
+        if qty and stock:
+            idx = next(i for i,(_,c) in enumerate(cols) if c==qty)
+            return reply(f'Total available: {sum(r[idx] for r in rows)}.')
+        return reply(f'{len(rows)} matching records.')
+    mult = re.search(r'(?:for|buy|buying|total for)\s+(\d+)\s+(?!seater|door|kg|cm)',q)
+    lines = []
+    for row in rows:
+        parts = []
+        for (t,c),value in zip(cols,row):
+            if value is None:
+                continue
+            if not re.search(r'name|title|label|city|size|colo[u]?r|model|type|material|status|open|clos|weekly|day|delivery|delivered|date|time|price|mrp|fee|rate|fare|cost|amount|total|qty|stock|quantity|available|remaining|warrant|zone|duration|level|capacity|origin|destination|schedule|start|end|class|mode|tier|plan|brand|included|location',c,re.I) and not set(words(c)) & now:
+                continue
+            if re.search('launched|opened_on|restock|payment|assembly|warrant|mrp|material|zone|type|mode',c) and not (set(words(c)) & now or ('mrp' in c and 'discount' in q) or ('warrant' in c and 'warr' in q)):
+                continue
+            if 'name' in c or c in ('title','label','size','colour','color','city'):
+                parts.append(str(value))
+            else:
+                parts.append(c.replace('_',' ')+': '+str(value))
+        if price and row[cols.index(price)] is not None:
+            amount = Decimal(str(row[cols.index(price)]))
+            if mult:
+                parts.append(f'{mult[1]} x {amount} = {amount*int(mult[1])}')
+            if 'discount' in q:
+                base = next((v for (_,c),v in zip(cols,row) if c.lower() in ('mrp','list_price','original_price')),None)
+                if base:
+                    diff = Decimal(str(base))-amount
+                    parts.append(f'discount {diff} ({diff*100/Decimal(str(base)):.0f}%)')
+        line = ', '.join(parts)
+        if line and line not in lines:
+            lines.append(line)
+    if policy:
+        lines.append(policy)
+    return reply('\n'.join(lines))
