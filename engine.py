@@ -269,7 +269,7 @@ def lookup(cat, db, message, history=(), marker='%s'):
                 continue
             if 'warr' in q and not order and not re.search('name|title|warrant',c):
                 continue
-            if not re.search(r'name|title|label|city|size|colo[u]?r|model|type|material|status|open|clos|weekly|day|delivery|delivered|date|time|price|mrp|fee|rate|fare|cost|amount|total|qty|stock|quantity|available|remaining|warrant|zone|duration|level|capacity|origin|destination|schedule|start|end|class|mode|tier|plan|brand|included|location',c,re.I) and not set(words(c)) & now:
+            if not re.search(r'name|title|label|city|size|colo[u]?r|model|type|material|status|open|clos|weekly|day|delivery|delivered|date|time|price|mrp|fee|rate|fare|cost|amount|total|qty|stock|quantity|available|left|remaining|warrant|zone|duration|level|capacity|origin|destination|schedule|start|end|class|mode|tier|plan|brand|included|location',c,re.I) and not set(words(c)) & now:
                 continue
             if re.search('launched|opened_on|restock|payment|assembly|warrant|mrp|material|zone|type|mode',c) and not (set(words(c)) & now or ('mrp' in c and 'discount' in q) or ('warrant' in c and 'warr' in q)):
                 continue
@@ -300,3 +300,4 @@ def lookup(cat, db, message, history=(), marker='%s'):
                     lines.insert(0, f'The return window closed on {end}.')
         lines.append(policy)
     return reply('\n'.join(lines))
+
