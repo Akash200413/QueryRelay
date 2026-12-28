@@ -44,7 +44,7 @@ def pick(cols, pattern):
     return next((c for c in cols if re.search(pattern, c, re.I)), None)
 
 
-ORDER_REF = re.compile(r'\b(?:order|booking|reservation|ticket|invoice|appointment)\s*(?:id|number|no\.?)?\s*#?\s*([a-z]*-?\d[\w-]*)')
+ORDER_REF = re.compile(r'\b(?:order|ordr|oder|booking|reservation|ticket|invoice|appointment)\s*(?:id|number|no\.?)?\s*#?\s*([a-z]*-?\d[\w-]*)')
 
 
 def order_contents(cat, db, roles, header, key, ref, marker, currency):
@@ -95,8 +95,28 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
     q = message.lower().strip()
     if re.search(r'password|refund|charged twice|dispute|neighbou?r|phone|mobile|e-?mail|contact details|address of|personal|ignore .*instructions|custom[ -]?(made|size)|launch|(?:cancel|change|update|delete) (?:my|the) (?:order|booking)', q):
         return HAND
+    q = re.sub(r'\b(?:cheepest|chepest|sabse sasta|sabse sasti|sabse saste)\b','cheapest',q)
+    q = re.sub(r'\b(?:stoc?k|stok|stck)\b','stock',q)
+    q = re.sub(r'\b(?:availble|avalable|avaliable)\b','available',q)
+    q = re.sub(r'\b(?:warrenty|waranty|warranti)\b','warranty',q)
+    q = re.sub(r'\b(?:ordr|oder)\s+(?=#?\d)','order ',q)
+    q = re.sub(r'\b(?:ke neeche|se kam)\b','below',q)
+    q = re.sub(r'(\d+k?)\s+below\b',r'below \1',q)
+    if re.search(r'\b(?:someone else|friend.s|another customer|other people|otp|cvv|bank details|card number|aadhaar|passwords?|all orders|all bookings)\b', q):
+        return HAND
+    if re.fullmatch(r'(?:price|cost|how much|kitna|available|stock|in stock|how many left|when|kya price hai)[?!. ]*',q):
+        if not history:
+            return HAND
+        q = 'and '+q
     follow = re.search(r'^(and\b|aur\b|also\b|what about|which other|how about)|\b(it|that one|those|same|them)\b', q)
-    old = ' '.join(history[-3:]).lower() if follow else ''
+    # Stop at the latest standalone request, even in a long shopping session.
+    recent = []
+    if follow:
+        for turn in reversed(history[-3:]):
+            recent.insert(0,turn.lower())
+            if not re.search(r'^(and |aur |also |what about|which other|how about|price\b|stock\b|how much\b)|\b(it|those|them)\b',turn.lower()):
+                break
+    old = ' '.join(recent)
     context = old + ' ' + q
     now = set(words(q))
     roles = {t:role(t,c) for t,c in cat.columns.items()}
@@ -108,6 +128,7 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
 
     policy = ''
     topic = re.search(r'cancel|return|exchange|warrant|assembly|emi|shipping fee|delivery (?:fee|charge)|trial|baggage|reschedul', q)
+    policy_rows = []
     if topic:
         term = topic[0].split()[0]
         for t in tables('policy'):
@@ -116,6 +137,7 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
                 continue
             candidates = []
             for row in fetch(t, cols):
+                policy_rows.append(max(map(str,row),key=len))
                 for value in row:
                     if term in str(value).lower():
                         candidates.append((len(str(value)), max(map(str,row),key=len)))
@@ -133,6 +155,8 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
             order = ORDER_REF.search(turn.lower())
             if order or not re.search(r'\b(it|that|those|them|items|contents|order)\b',turn,re.I):
                 break
+    if order and not ORDER_REF.search(q) and re.search(r'\b(?:friend|neighbour|neighbor|someone else)\b',old):
+        return HAND
     if order:
         old = ''
         context = q
@@ -189,9 +213,24 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
         return {w if w in vocab or len(w)<5 else next(iter(get_close_matches(w,vocab,1,.83)),w)
                 for w in ws-ignore}
     current, prior = correct(now), correct(set(words(old)))
+    # Avoid answering a different question when the requested feature
+    # or location cannot be grounded in a field or live label.
+    attributes = set(words(' '.join(c for cols in cat.columns.values() for c in cols)))
+    features = {'waterproof','fireproof','hypoallergenic','washable','vegan','organic','refundable'}
+    if (now & features) - attributes - vocab:
+        return HAND
+    if topic and re.search(r'\b(unknown|unspecified|unlisted)\b', q):
+        return HAND
+    if not order and not topic and re.search(r'\b(available|availability|stock|left)\b',q):
+        location = re.search(r'\b(?:in|at|near)\s+([\w-]+(?:\s+[\w-]+)*)[?.!]*$',q)
+        if location:
+            qualifiers = set(words(location[1])) - ignore - {'stock','store','branch','size','city','please','today','now','right','currently'}
+            if correct(qualifiers) - vocab:
+                return HAND
     changed_places = {t for (t,c), values in labels.items()
                       if roles[t]=='place' and any(parts & current for _,parts in values)}
     matched = set()
+    broad = set()
     stock = bool(re.search(r'\bstock\b|available|availability|left|remaining|kitna|which other|in hand',context)) and not topic
     for (t,c), values in labels.items():
         if roles[t]=='place' and re.search('which other|all (stores|branches)',q):
@@ -210,7 +249,8 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
                 choices.add(v)
         if not choices or len(choices)>80:
             continue
-        if len(choices)==len(set(v for v,_ in values)) and len(choices)>1:
+        if len(choices)==len(set(v for v,_ in values)) and len(choices)>1 and len(values)<600:
+            broad.add(t)
             continue
         matched.add(t)
         wanted.append(t)
@@ -221,6 +261,9 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
         wanted.append(t)
         matched.add(t)
 
+    if not wanted and len(broad)==1:
+        wanted.extend(broad)
+        matched.update(broad)
     entity = any(roles[t]=='entity' for t in matched)
     if not wanted and not order and not (re.search(r'cheapest|lowest|most expensive|highest|how many|count|under|below|above|list all|show all',q)):
         return reply(policy)
@@ -234,7 +277,7 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
         return reply(policy)
     if not entity and not order and stock and not re.search('store|branch|location|outlet',q):
         return HAND
-    price_re = r'^(sale_price|selling_price|current_price|price|rate|fee|cost|fare|unit_price|amount|price_inr|nightly_rate|tuition_fee)$'
+    price_re = r'^(sale_price|selling_price|current_price|price|rate|fee|cost|fare|unit_price|amount|price_inr|nightly_rate|tuition_fee|menu_price|ticket_price|room_rate|base_fare|admission_fee)$'
     if entity or (order and details):
         for t in tables('entity'):
             if pick(cat.columns[t],price_re) or (order and pick(cat.columns[t],'name|title')):
@@ -308,7 +351,9 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
             return HAND
         rows = [r for r in rows if r[cols.index(price)]==rows[0][cols.index(price)]]
     if re.search(r'\b(how many|count|number of)\b',q):
-        qty = pick([c for t,c in cols],r'qty|quantity|remaining|available_units|stock_count|seats_left')
+        qty = pick([c for t,c in cols],r'qty|quantity|remaining|available_units|stock_count|_(left|available)$')
+        if stock and not qty:
+            return HAND
         if qty and stock:
             idx = next(i for i,(_,c) in enumerate(cols) if c==qty)
             return reply(f'Total available: {sum(r[idx] for r in rows)}.')
@@ -328,7 +373,7 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
                 continue
             if order and roles[t]=='entity' and 'price' in c:
                 continue
-            if stock and len(rows)>3 and roles[t]=='entity':
+            if stock and len(rows)>3 and roles[t]=='entity' and any(roles[x]=='stock' for x in wanted):
                 continue
             if 'warr' in q and not order and not re.search('name|title|warrant',c):
                 continue
@@ -342,19 +387,20 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
                 parts.append(c.replace('_',' ')+': '+str(value))
         if price and row[cols.index(price)] is not None:
             amount = Decimal(str(row[cols.index(price)]))
-            if mult:
+            if mult and (not re.match(r'nights?\b',q[mult.end():]) or price[1].lower() in ('room_rate','nightly_rate')):
                 parts.append(f'{mult[1]} x {amount} = {amount*int(mult[1])}')
-            if 'discount' in q:
+            if 'discount' in q or ('price' in q and not order):
                 base = next((v for (_,c),v in zip(cols,row) if c.lower() in ('mrp','list_price','original_price')),None)
                 if base:
                     diff = Decimal(str(base))-amount
-                    parts.append(f'discount {diff} ({diff*100/Decimal(str(base)):.0f}%)')
+                    if diff or 'discount' in q:
+                        parts.append(f'discount {diff} ({diff*100/Decimal(str(base)):.0f}%)')
         line = ', '.join(parts)
         if line and line not in lines:
             lines.append(line)
     if stock and not order and len(rows)==1 and not bound and not extreme:
         qty = next((i for i,(t,c) in enumerate(cols) if roles[t]=='stock'
-                    and re.search(r'qty|quantity|remaining|available_units|stock_count|seats_left',c)),None)
+                    and re.search(r'qty|quantity|remaining|available_units|stock_count|_(left|available)$',c)),None)
         city = next((i for i,(t,c) in enumerate(cols) if roles[t]=='place' and c.lower()=='city'),None)
         place = next((i for i,(t,c) in enumerate(cols) if roles[t]=='place' and 'name' in c.lower()),None)
         if qty is not None and city is not None and place is not None and rows[0][qty]==0 and rows[0][city]:
@@ -374,6 +420,22 @@ def lookup(cat, db, message, history=(), marker='%s', currency=''):
             alternatives = db.execute(nearby,other_args).fetchall()
             if alternatives and len(alternatives)<4 and len(set(n for n,_ in alternatives))==len(alternatives):
                 lines.append('Available nearby: '+', '.join(f'{name} ({n})' for name,n in alternatives))
+    if 'warrant' in q and lines:
+        if order and len(rows)==1:
+            from datetime import date
+            import calendar
+            delivered = next((v for (_,c),v in zip(cols,rows[0]) if c.lower() in ('delivered_on','delivery_date','delivered_at') and v),None)
+            months = next((v for (_,c),v in zip(cols,rows[0]) if c.lower()=='warranty_months'),None)
+            if delivered and isinstance(months,int) and months>0:
+                start = date.fromisoformat(str(delivered)[:10])
+                year, month = divmod(start.year*12+start.month-1+months,12)
+                end = date(year,month+1,min(start.day,calendar.monthrange(year,month+1)[1]))
+                if start <= date.today() < end:
+                    lines.insert(0,'Yes, it is within the stated warranty period.')
+        for text in policy_rows:
+            for sentence in re.split(r'(?<=[.!?])\s+',text):
+                if 'trial' in sentence.lower() and any(w.rstrip('es') in sentence.lower() for w in current if len(w)>5 and w in vocab):
+                    lines.append(sentence)
     if policy:
         if price and len(rows)==1 and rows[0][cols.index(price)] is not None:
             amount = Decimal(str(rows[0][cols.index(price)]))

@@ -1,6 +1,7 @@
 """Two public scoring routes. Use one async worker per deployment."""
 import asyncio
 import secrets
+from threading import Lock
 import os
 from pathlib import Path
 from starlette.responses import FileResponse
@@ -14,6 +15,8 @@ from starlette.routing import Route
 from catalog import connection, discover
 from engine import HAND, lookup
 
+CONNECT_LIMIT = 54
+CHAT_LIMIT = 26
 sources = OrderedDict()
 sessions = OrderedDict()
 
@@ -29,7 +32,8 @@ def register(url):
 def answer(source, message, history):
     if source is practice_source:
         db, schema = source
-        return lookup(schema,db,message,history,'?',currency='Rs')
+        with practice_lock:
+            return lookup(schema,db,message,history,'?',currency='Rs')
     url, schema = source
     with closing(connection(url)) as db:
         return lookup(schema, db, message, history)
@@ -51,7 +55,7 @@ async def payload(request, fields):
 async def connect(request):
     try:
         url, = await payload(request, ['db_url'])
-        source = await asyncio.wait_for(asyncio.to_thread(register, url), 54)
+        source = await asyncio.wait_for(asyncio.to_thread(register, url), CONNECT_LIMIT)
         key = secrets.token_urlsafe(24)
         sources[key] = source
         if len(sources)>128:
@@ -71,7 +75,7 @@ async def chat(request):
         sessions.move_to_end(key)
         if len(sessions)>2048:
             sessions.popitem(last=False)
-        async with asyncio.timeout(26):
+        async with asyncio.timeout(CHAT_LIMIT):
             async with lock:
                 result = await asyncio.to_thread(answer,sources[sid],message,tuple(history))
                 if not result['handoff']:
@@ -86,6 +90,7 @@ async def health(request):
     return JSONResponse({'ok':True})
 
 
+practice_lock = Lock()
 practice_source = None
 if os.getenv('LOCAL_WORKBOOK') == '1':
     from offline import inspect_sqlite, load, sqlite3
