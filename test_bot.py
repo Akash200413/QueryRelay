@@ -108,6 +108,17 @@ class OrderFollowupTests(unittest.TestCase):
         for history in [['Where is my order 123?'],['Cocoa price','Brown cocoa','Where is my order 123?']]:
             self.assertEqual(self.ask(history),expected)
 
+    def test_products_in_that_order(self):
+        result = self.ask(['Find order 123 and show me its details.'],
+                          'What products were included in that order?')
+        self.assertEqual(result, {'handoff': False, 'answer':
+                         'Tea (Small, Green) at Rs 1,200\nCoffee (Large, Black) at Rs 450'})
+
+    def test_list_products_in_explicit_order(self):
+        result = self.ask(['order 456'], 'List all products in order 123.')
+        self.assertEqual(result, {'handoff': False, 'answer':
+                         'Tea (Small, Green) at Rs 1,200\nCoffee (Large, Black) at Rs 450'})
+
     def test_misspelled_order_context(self):
         self.assertIn('Coffee',self.ask(['Where is my ordr 123?'])['answer'])
 
