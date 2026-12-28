@@ -52,7 +52,6 @@ def lookup(cat, db, message, history=(), marker='%s'):
     old = ' '.join(history[-3:]).lower() if follow else ''
     context = old + ' ' + q
     now = set(words(q))
-    tokens = set(words(context))
     roles = {t:role(t,c) for t,c in cat.columns.items()}
     def tables(r):
         return [t for t in roles if roles[t] == r]
@@ -130,6 +129,8 @@ def lookup(cat, db, message, history=(), marker='%s'):
         return {w if w in vocab or len(w)<5 else next(iter(get_close_matches(w,vocab,1,.83)),w)
                 for w in ws-ignore}
     current, prior = correct(now), correct(set(words(old)))
+    changed_places = {t for (t,c), values in labels.items()
+                      if roles[t]=='place' and any(parts & current for _,parts in values)}
     matched = set()
     stock = bool(re.search(r'\bstock\b|available|availability|left|remaining|kitna|which other|in hand',context)) and not topic
     for (t,c), values in labels.items():
@@ -137,7 +138,7 @@ def lookup(cat, db, message, history=(), marker='%s'):
             continue
         best, choices = 0, set()
         for v,parts in values:
-            hit = parts & (current|prior)
+            hit = parts & (current if t in changed_places else current|prior)
             if not hit or (any(w.isdigit() for w in parts) and not all(w in hit for w in parts if w.isdigit())):
                 continue
             if all(w.isdigit() for w in hit) and len(parts)>1:
@@ -161,6 +162,8 @@ def lookup(cat, db, message, history=(), marker='%s'):
         matched.add(t)
 
     entity = any(roles[t]=='entity' for t in matched)
+    if not wanted and not order and not (re.search(r'cheapest|lowest|most expensive|highest|how many|count|under|below|above|list all|show all',q)):
+        return reply(policy)
     if not wanted and not order:
         for t in tables('entity')+tables('place'):
             if set(words(t)) & current:
@@ -290,6 +293,14 @@ def lookup(cat, db, message, history=(), marker='%s'):
         if line and line not in lines:
             lines.append(line)
     if policy:
+        if price and len(rows)==1 and rows[0][cols.index(price)] is not None:
+            amount = Decimal(str(rows[0][cols.index(price)]))
+            minimum = re.search(r'orders above (?:Rs[.]?|INR) *([0-9,]+)', policy,re.I)
+            if minimum and 'emi' in q and amount > int(minimum[1].replace(',','')):
+                lines.insert(0, 'This price meets the stated EMI threshold.')
+            charge = re.search(r'orders of (?:Rs[.]?|INR) *([0-9,]+) or more within city limits[.] Orders below that pay (?:Rs[.]?|INR) *([0-9,]+)',policy,re.I)
+            if charge and amount < int(charge[1].replace(',','')):
+                lines.insert(0, f'Within city limits, delivery for this item alone is Rs {charge[2]}.')
         if order and 'return' in q:
             from datetime import date, timedelta
             delivered = next((v for (_,c),v in zip(cols,rows[0]) if 'delivered' in c and v),None)
